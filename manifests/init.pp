@@ -80,6 +80,9 @@
 # @param purge_unknown_ipsets
 #   If ipsets not maintained by puppet should be removed
 #
+# @param purge_policies
+#   If policies not maintained by puppet should be removed
+#
 # @param default_zone
 #   Optional string to set the default zone
 #
@@ -146,6 +149,7 @@ class firewalld (
   Boolean                                                       $purge_direct_chains       = false,
   Boolean                                                       $purge_direct_passthroughs = false,
   Boolean                                                       $purge_unknown_ipsets      = false,
+  Boolean                                                       $purge_policies            = false,
   Optional[String]                                              $default_zone              = undef,
   Optional[Enum['off','all','unicast','broadcast','multicast']] $log_denied                = undef,
   Optional[Enum['yes', 'no']]                                   $cleanup_on_exit           = undef,
@@ -411,6 +415,13 @@ class firewalld (
   if $purge_unknown_ipsets {
     Firewalld_ipset <||>
     ~> resources { 'firewalld_ipset':
+      purge => true,
+    }
+  }
+
+  if $purge_policies {
+    Firewalld_policy <||>
+    ~> resources { 'firewalld_policy':
       purge => true,
     }
   }

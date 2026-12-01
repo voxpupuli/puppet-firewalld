@@ -98,6 +98,24 @@ describe provider_class do
 
       expect(policy.provider.exists?).to be false
     end
+
+    it 'reports a built-in policy as absent when the catalog asks to remove it' do
+      allow(provider_class).to receive(:execute_firewall_cmd).with(['--get-policies'], nil).and_return('any restricted policyx')
+      policy = Puppet::Type.type(:firewalld_policy).new(name: 'restricted', ensure: :absent)
+
+      provider_class.prefetch('restricted' => policy)
+
+      expect(policy.provider.exists?).to be false
+    end
+
+    it 'still reports a built-in policy as present when it is managed' do
+      allow(provider_class).to receive(:execute_firewall_cmd).with(['--get-policies'], nil).and_return('any restricted policyx')
+      policy = Puppet::Type.type(:firewalld_policy).new(name: 'restricted', ingress_zones: ['public'], egress_zones: ['public'])
+
+      provider_class.prefetch('restricted' => policy)
+
+      expect(policy.provider.exists?).to be true
+    end
   end
 
   describe '#exists?' do
@@ -114,6 +132,13 @@ describe provider_class do
 
       expect(policy.provider).to receive(:execute_firewall_cmd_policy).with(['--get-policies'], nil).and_return('anytorestricted')
       expect(policy.provider.exists?).to be true
+    end
+
+    it 'returns false for a built-in policy requested as absent without shelling out' do
+      policy = Puppet::Type.type(:firewalld_policy).new(name: 'any', ensure: :absent)
+
+      expect(policy.provider).not_to receive(:execute_firewall_cmd_policy)
+      expect(policy.provider.exists?).to be false
     end
   end
 

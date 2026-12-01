@@ -7,8 +7,10 @@
 ### Classes
 
 * [`firewalld`](#firewalld): Manage the firewalld service
+* [`firewalld::package`](#firewalld--package): Manage the firewalld package
 * [`firewalld::reload`](#firewalld--reload): A common point for triggering an intermediary firewalld reload using firewall-cmd
 * [`firewalld::reload::complete`](#firewalld--reload--complete): A common point for triggering an intermediary firewalld full reload using firewall-cmd
+* [`firewalld::service`](#firewalld--service): Manage the firewalld service
 
 ### Resource types
 
@@ -65,6 +67,8 @@ The following parameters are available in the `firewalld` class:
 
 * [`package_ensure`](#-firewalld--package_ensure)
 * [`package`](#-firewalld--package)
+* [`manage_package`](#-firewalld--manage_package)
+* [`manage_service`](#-firewalld--manage_service)
 * [`service_enable`](#-firewalld--service_enable)
 * [`service_ensure`](#-firewalld--service_ensure)
 * [`install_gui`](#-firewalld--install_gui)
@@ -112,6 +116,26 @@ Data type: `String`
 The name of the `firewalld`-package
 
 Default value: `'firewalld'`
+
+##### <a name="-firewalld--manage_package"></a>`manage_package`
+
+Data type: `Boolean`
+
+Whether the `firewalld`-package should be managed through a `package`
+resource. Defaults to `true`. Set to `false` when the package is managed
+elsewhere.
+
+Default value: `true`
+
+##### <a name="-firewalld--manage_service"></a>`manage_service`
+
+Data type: `Boolean`
+
+Whether the `firewalld`-service should be managed through a `service`
+resource. Defaults to `true`. Set to `false` when the service is managed
+elsewhere.
+
+Default value: `true`
 
 ##### <a name="-firewalld--service_enable"></a>`service_enable`
 
@@ -354,6 +378,74 @@ Sets the default protocol for `firewalld_port`
 
 Default value: `undef`
 
+### <a name="firewalld--package"></a>`firewalld::package`
+
+This is a private class of the firewalld module. It is always included by
+the `firewalld` class so that the `firewalld` service has a stable
+dependency (`Class['firewalld::package']`) under every code path.
+
+The main `firewalld` package is only created when `manage_package` is true,
+so it can be left unmanaged when installed elsewhere.
+The optional GUI configuration package (`firewall-config`) is created
+when `install_gui` is true.
+
+The package refreshes `Class['firewalld::service']` so a package
+reinstall/restart cycles the firewalld service. The class is referenced
+(rather than `Service['firewalld']`) because it is always included, so the
+catalog still compiles when the service itself is unmanaged. Ordering is
+expressed the other way round by the service requiring this class.
+
+#### Parameters
+
+The following parameters are available in the `firewalld::package` class:
+
+* [`manage_package`](#-firewalld--package--manage_package)
+* [`package_ensure`](#-firewalld--package--package_ensure)
+* [`package`](#-firewalld--package--package)
+* [`install_gui`](#-firewalld--package--install_gui)
+* [`config_package`](#-firewalld--package--config_package)
+
+##### <a name="-firewalld--package--manage_package"></a>`manage_package`
+
+Data type: `Boolean`
+
+Whether the main `firewalld`-package should be created. Defaults to the
+`firewalld` class value.
+
+Default value: `$firewalld::manage_package`
+
+##### <a name="-firewalld--package--package_ensure"></a>`package_ensure`
+
+Data type: `Enum['present','absent','latest','installed']`
+
+The state the main `firewalld`-package should be in
+
+Default value: `$firewalld::package_ensure`
+
+##### <a name="-firewalld--package--package"></a>`package`
+
+Data type: `String`
+
+The name of the main `firewalld`-package
+
+Default value: `$firewalld::package`
+
+##### <a name="-firewalld--package--install_gui"></a>`install_gui`
+
+Data type: `Boolean`
+
+Whether the GUI configuration package should be created
+
+Default value: `$firewalld::install_gui`
+
+##### <a name="-firewalld--package--config_package"></a>`config_package`
+
+Data type: `String`
+
+The name of the GUI configuration package
+
+Default value: `$firewalld::config_package`
+
 ### <a name="firewalld--reload"></a>`firewalld::reload`
 
 A common point for triggering an intermediary firewalld reload using firewall-cmd
@@ -361,6 +453,53 @@ A common point for triggering an intermediary firewalld reload using firewall-cm
 ### <a name="firewalld--reload--complete"></a>`firewalld::reload::complete`
 
 A common point for triggering an intermediary firewalld full reload using firewall-cmd
+
+### <a name="firewalld--service"></a>`firewalld::service`
+
+This is a private class of the firewalld module. It is always included by
+the `firewalld` class so that other resources (zones, ports, rich rules,
+...) and callers have a stable dependency (`Class['firewalld::service']`)
+under every code path.
+
+The `service` resource is only created when `manage_service` is true, so it
+can be left unmanaged when handled elsewhere. When it is created it requires
+`Class['firewalld::package']` so the package is applied before the service
+starts.
+
+#### Parameters
+
+The following parameters are available in the `firewalld::service` class:
+
+* [`manage_service`](#-firewalld--service--manage_service)
+* [`service_ensure`](#-firewalld--service--service_ensure)
+* [`service_enable`](#-firewalld--service--service_enable)
+
+##### <a name="-firewalld--service--manage_service"></a>`manage_service`
+
+Data type: `Boolean`
+
+Whether the `firewalld`-service should be created. Defaults to the
+`firewalld` class value.
+
+Default value: `$firewalld::manage_service`
+
+##### <a name="-firewalld--service--service_ensure"></a>`service_ensure`
+
+Data type: `Stdlib::Ensure::Service`
+
+The state the `firewalld`-service should be in. Defaults to the
+`firewalld` class value.
+
+Default value: `$firewalld::service_ensure`
+
+##### <a name="-firewalld--service--service_enable"></a>`service_enable`
+
+Data type: `Boolean`
+
+Whether the `firewalld`-service should be enabled. Defaults to the
+`firewalld` class value.
+
+Default value: `$firewalld::service_enable`
 
 ## Resource types
 

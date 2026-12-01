@@ -26,6 +26,16 @@
 # @param package
 #   The name of the `firewalld`-package
 #
+# @param manage_package
+#   Whether the `firewalld`-package should be managed through a `package`
+#   resource. Defaults to `true`. Set to `false` when the package is managed
+#   elsewhere.
+#
+# @param manage_service
+#   Whether the `firewalld`-service should be managed through a `service`
+#   resource. Defaults to `true`. Set to `false` when the service is managed
+#   elsewhere.
+#
 # @param service_enable
 #   If the `firewalld`-service should be enabled
 #
@@ -128,6 +138,8 @@
 class firewalld (
   Enum['present','absent','latest','installed']                 $package_ensure            = 'installed',
   String                                                        $package                   = 'firewalld',
+  Boolean                                                       $manage_package            = true,
+  Boolean                                                       $manage_service            = true,
   Stdlib::Ensure::Service                                       $service_ensure            = 'running',
   String                                                        $config_package            = 'firewall-config',
   Boolean                                                       $install_gui               = false,
@@ -162,25 +174,11 @@ class firewalld (
   include firewalld::reload
   include firewalld::reload::complete
 
-  package { $package:
-    ensure => $package_ensure,
-    notify => Service['firewalld'],
-  }
-
-  if $install_gui {
-    package { $config_package:
-      ensure => installed,
-    }
-  }
+  include firewalld::package
+  include firewalld::service
 
   Exec {
     path => '/usr/bin:/bin',
-  }
-
-  service { 'firewalld':
-    ensure  => $service_ensure,
-    enable  => $service_enable,
-    require => Package[$package],
   }
 
   #...ipsets

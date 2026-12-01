@@ -9,5 +9,9 @@ RSpec.configure do |config|
     allow(Puppet::Util).to receive(:which).and_call_original
     allow(Puppet::Util).to receive(:which).with('firewall-cmd').and_return('/usr/bin/firewall-cmd')
     allow(Puppet::Util).to receive(:which).with('firewall-offline-cmd').and_return('/usr/bin/firewall-offline-cmd')
+    # check_running_state warns at most once per process (see
+    # @failed_state_warned); reset it so each test observes the warning on its
+    # own rather than being suppressed by an earlier test in the run.
+    Puppet::Provider::Firewalld.instance_variable_set(:@failed_state_warned, false)
   end
 end

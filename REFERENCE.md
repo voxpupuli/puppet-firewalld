@@ -83,6 +83,7 @@ The following parameters are available in the `firewalld` class:
 * [`purge_direct_chains`](#-firewalld--purge_direct_chains)
 * [`purge_direct_passthroughs`](#-firewalld--purge_direct_passthroughs)
 * [`purge_unknown_ipsets`](#-firewalld--purge_unknown_ipsets)
+* [`purge_policies`](#-firewalld--purge_policies)
 * [`default_zone`](#-firewalld--default_zone)
 * [`log_denied`](#-firewalld--log_denied)
 * [`cleanup_on_exit`](#-firewalld--cleanup_on_exit)
@@ -254,6 +255,14 @@ Default value: `false`
 Data type: `Boolean`
 
 If ipsets not maintained by puppet should be removed
+
+Default value: `false`
+
+##### <a name="-firewalld--purge_policies"></a>`purge_policies`
+
+Data type: `Boolean`
+
+If policies not maintained by puppet should be removed
 
 Default value: `false`
 

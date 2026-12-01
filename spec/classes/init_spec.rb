@@ -29,19 +29,133 @@ describe 'firewalld' do
           it {
             is_expected.to contain_package('firewalld')
               .with_ensure('installed')
-              .that_notifies('Service[firewalld]')
           }
 
           it {
             is_expected.to contain_service('firewalld')
               .with_ensure('running')
               .with_enable(true)
-              .with_require('Package[firewalld]')
           }
 
           it { is_expected.not_to contain_augeas('firewalld::firewallbackend') }
         end
       end
+    end
+  end
+
+  context 'with private package and service classes' do
+    # firewalld::package and firewalld::service are both always included,
+    # giving stable Class[Firewalld::Package] / Class[Firewalld::Service]
+    # dependencies under every code path.
+    context 'with defaults for all parameters' do
+      it { is_expected.to contain_class('firewalld::package') }
+
+      it { is_expected.to contain_class('firewalld::service') }
+
+      it {
+        is_expected.to contain_service('firewalld')
+          .with_ensure('running')
+          .with_enable(true)
+          .with_require('Class[Firewalld::Package]')
+      }
+
+      it { is_expected.to contain_package('firewalld').with_ensure('installed') }
+    end
+
+    context 'when manage_package is false' do
+      let(:params) do
+        {
+          manage_package: false,
+        }
+      end
+
+      # the package-management class is still present; only the package
+      # resource itself is suppressed
+      it { is_expected.to contain_class('firewalld::package') }
+
+      it { is_expected.not_to contain_package('firewalld') }
+
+      it {
+        is_expected.to contain_service('firewalld')
+          .with_require('Class[Firewalld::Package]')
+      }
+    end
+
+    context 'when manage_service is false' do
+      let(:params) do
+        {
+          manage_service: false,
+        }
+      end
+
+      # the service-management class is still present; only the service
+      # resource itself is suppressed
+      it { is_expected.to contain_class('firewalld::service') }
+
+      it { is_expected.not_to contain_service('firewalld') }
+
+      # the package is unaffected and still present
+      it { is_expected.to contain_package('firewalld') }
+    end
+
+    context 'when both package and service are unmanaged' do
+      let(:params) do
+        {
+          manage_package: false,
+          manage_service: false,
+        }
+      end
+
+      it { is_expected.to contain_class('firewalld::package') }
+
+      it { is_expected.to contain_class('firewalld::service') }
+
+      it { is_expected.not_to contain_package('firewalld') }
+
+      it { is_expected.not_to contain_service('firewalld') }
+    end
+
+    context 'when manage_package is false but other resources are managed' do
+      let(:params) do
+        {
+          manage_package: false,
+          services:
+            {
+              'mysql' =>
+                {
+                  'ensure' => 'present',
+                  'zone'   => 'public',
+                },
+            },
+          ports:
+            {
+              'my_port' =>
+                {
+                  'ensure'   => 'present',
+                  'port'     => '9999',
+                  'protocol' => 'tcp',
+                  'zone'     => 'public',
+                },
+            },
+        }
+      end
+
+      it { is_expected.to contain_class('firewalld::package') }
+
+      it { is_expected.not_to contain_package('firewalld') }
+
+      it { is_expected.to contain_service('firewalld') }
+
+      # the firewalld types still build even with no Package resource
+      it { is_expected.to contain_firewalld_service('mysql') }
+
+      it {
+        is_expected.to contain_firewalld_port('my_port')
+          .with_ensure('present')
+          .with_port('9999')
+          .with_protocol('tcp')
+          .with_zone('public')
+      }
     end
   end
 

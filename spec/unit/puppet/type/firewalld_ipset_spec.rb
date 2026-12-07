@@ -184,4 +184,46 @@ describe Puppet::Type.type(:firewalld_ipset) do
     end
     # rubocop:enable RSpec/InstanceVariable
   end
+
+  context 'options and entries' do
+    it 'rejects options that are not a hash' do
+      expect { described_class.new(name: 'test', options: 'family=inet') }.to raise_error(Puppet::Error, %r{options must be a hash})
+    end
+
+    it 'accepts options given as a hash' do
+      expect(described_class.new(name: 'test', options: { 'family' => 'inet6' })[:options]).to eq('family' => 'inet6')
+    end
+
+    it 'strips the /32 suffix from ipv4 entries' do
+      resource = described_class.new(name: 'test', entries: ['10.0.0.1/32', '10.0.0.2'])
+      expect(resource[:entries]).to eq(['10.0.0.1', '10.0.0.2'])
+    end
+
+    it 'strips the /128 suffix from ipv6 entries' do
+      resource = described_class.new(name: 'test', entries: ['2001:db8::1/128'])
+      expect(resource[:entries]).to eq(['2001:db8::1'])
+    end
+
+    it 'leaves other network entries unchanged' do
+      resource = described_class.new(name: 'test', entries: ['10.0.0.0/24'])
+      expect(resource[:entries]).to eq(['10.0.0.0/24'])
+    end
+
+    it 'treats entries as in sync when the sets match regardless of order' do
+      resource = described_class.new(name: 'test', entries: %w[b a])
+      expect(resource.property(:entries).insync?(%w[a b])).to be true
+    end
+
+    it 'treats entries as out of sync when the sets differ' do
+      resource = described_class.new(name: 'test', entries: %w[a b])
+      expect(resource.property(:entries).insync?(%w[a])).to be false
+    end
+
+    it 'describes only additions when keep_in_sync is not set' do
+      resource = described_class.new(name: 'test', entries: ['a'])
+      message = resource.property(:entries).change_to_s(%w[old], %w[a])
+      expect(message).to include('adding in ipset entries')
+      expect(message).not_to include('removing entries')
+    end
+  end
 end

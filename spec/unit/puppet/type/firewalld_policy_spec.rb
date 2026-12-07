@@ -267,4 +267,266 @@ describe Puppet::Type.type(:firewalld_policy) do
     end
     # rubocop:enable RSpec/InstanceVariable
   end
+
+  context 'purging unmanaged rules, services and ports' do
+    let(:managed_rule) { 'rule priority="111" family="ipv4" source ipset="fnal_4" port port="22" protocol="tcp" accept' }
+    let(:unmanaged_rule) { 'rule family="ipv4" source address="10.9.9.9/32" accept' }
+    let(:purged) { [] }
+    let(:catalog) { Puppet::Resource::Catalog.new }
+    let(:policy) do
+      described_class.new(name: 'anytorestricted', ingress_zones: ['ANY'], egress_zones: ['restricted'],
+                          purge_rich_rules: true, purge_services: true, purge_ports: true)
+    end
+
+    before do
+      allow(Puppet::Provider::Firewalld).to receive(:available?).and_return(true)
+      catalog.add_resource(policy)
+      allow(policy.provider).to receive_messages(exists?: true, get_rules: [managed_rule, unmanaged_rule], get_services: [], get_ports: [])
+      allow(policy).to receive(:purge_resource) { |res| purged << res.name }
+    end
+
+    it 'does not purge a managed rule bound to the policy' do
+      catalog.add_resource(Puppet::Type.type(:firewalld_rich_rule).new(
+                             name: 'ssh_fnal_4', policy: 'anytorestricted', priority: '111', source: { 'ipset' => 'fnal_4' },
+                             port: { 'port' => '22', 'protocol' => 'tcp' }, action: 'accept'
+                           ))
+      policy.generate
+      expect(purged).to eq([unmanaged_rule])
+    end
+
+    it 'purges every rule when no rich rule is managed' do
+      policy.generate
+      expect(purged).to contain_exactly(managed_rule, unmanaged_rule)
+    end
+
+    it 'does not protect a rule managed against a zone of the same name' do
+      catalog.add_resource(Puppet::Type.type(:firewalld_rich_rule).new(
+                             name: 'zone_rule', zone: 'anytorestricted', priority: '111', source: { 'ipset' => 'fnal_4' },
+                             port: { 'port' => '22', 'protocol' => 'tcp' }, action: 'accept'
+                           ))
+      policy.generate
+      expect(purged).to contain_exactly(managed_rule, unmanaged_rule)
+    end
+
+    it 'marks purge_rich_rules purgable only when a rule is purged' do
+      policy.generate
+      expect(policy.rich_rules_purgable).to be true
+    end
+
+    it 'does not mark purge_rich_rules purgable when there is nothing to purge' do
+      allow(policy.provider).to receive(:get_rules).and_return([])
+      policy.generate
+      expect(policy.rich_rules_purgable).to be_nil
+    end
+
+    it 'purges nothing when the policy does not exist yet' do
+      allow(policy.provider).to receive(:exists?).and_return(false)
+      policy.generate
+      expect(purged).to eq([])
+    end
+
+    it 'purges exactly the unmanaged services and keeps the managed one' do
+      allow(policy.provider).to receive(:get_services).and_return(%w[ssh cockpit])
+      catalog.add_resource(Puppet::Type.type(:firewalld_service).new(name: 'anytorestricted-ssh', service: 'ssh', policy: 'anytorestricted'))
+      policy.generate
+      expect(purged.grep(%r{\Aanytorestricted-})).to eq(['anytorestricted-cockpit'])
+      expect(purged).to include('anytorestricted-cockpit')
+      expect(purged).not_to include('anytorestricted-ssh')
+      expect(policy.services_purgable).to be true
+    end
+
+    it 'does not flag services purgable when all services are managed' do
+      allow(policy.provider).to receive(:get_services).and_return(['ssh'])
+      catalog.add_resource(Puppet::Type.type(:firewalld_service).new(name: 'anytorestricted-ssh', service: 'ssh', policy: 'anytorestricted'))
+      policy.generate
+      expect(policy.services_purgable).to be_nil
+    end
+
+    it 'purges unmanaged ports and flags ports purgable' do
+      allow(policy.provider).to receive(:get_ports).and_return([{ 'port' => '443', 'protocol' => 'tcp' }])
+      policy.generate
+      expect(purged).to include('anytorestricted-443-tcp-purge')
+      expect(policy.ports_purgable).to be true
+    end
+
+    it 'keeps a managed port and purges only the unmanaged one on the same policy' do
+      allow(policy.provider).to receive(:get_ports).and_return([
+                                                                 { 'port' => '443', 'protocol' => 'tcp' },
+                                                                 { 'port' => '8443', 'protocol' => 'tcp' },
+                                                               ])
+      catalog.add_resource(Puppet::Type.type(:firewalld_port).new(name: 'anytorestricted-443-tcp', port: '443', protocol: 'tcp', policy: 'anytorestricted'))
+      policy.generate
+      expect(purged.grep(%r{\Aanytorestricted-.*-purge\z})).to eq(['anytorestricted-8443-tcp-purge'])
+      expect(policy.ports_purgable).to be true
+    end
+
+    it 'does not flag ports purgable when all ports are managed' do
+      allow(policy.provider).to receive(:get_ports).and_return([{ 'port' => '443', 'protocol' => 'tcp' }])
+      catalog.add_resource(Puppet::Type.type(:firewalld_port).new(name: 'anytorestricted-443-tcp', port: '443', protocol: 'tcp', policy: 'anytorestricted'))
+      policy.generate
+      expect(policy.ports_purgable).to be_nil
+    end
+
+    it 'does nothing when the firewalld package is not available' do
+      allow(Puppet::Provider::Firewalld).to receive(:available?).and_return(false)
+      expect(policy).not_to receive(:purge_rich_rules)
+      policy.generate
+    end
+
+    it 'does not purge when purge_rich_rules is false' do
+      off = described_class.new(name: 'anytorestricted', ingress_zones: ['ANY'], egress_zones: ['restricted'], purge_rich_rules: false)
+      expect(off).not_to receive(:purge_rich_rules)
+      off.generate
+    end
+  end
+
+  context 'zone list and priority validation' do
+    it 'rejects a zone list that mixes ANY with regular zones' do
+      expect do
+        described_class.new(name: 'p', ingress_zones: %w[ANY public], egress_zones: ['restricted'])
+      end.to raise_error(Puppet::Error, %r{must contain a single symbolic zone})
+    end
+
+    it 'rejects a non-zero-integer priority' do
+      expect do
+        described_class.new(name: 'p', ingress_zones: ['public'], egress_zones: ['restricted'], priority: 'high')
+      end.to raise_error(Puppet::Error, %r{priority must be a non zero integer})
+    end
+
+    it 'rejects a zero priority' do
+      expect do
+        described_class.new(name: 'p', ingress_zones: ['public'], egress_zones: ['restricted'], priority: 0)
+      end.to raise_error(Puppet::Error, %r{priority must be non zero})
+    end
+
+    it 'rejects a policy identifier longer than 17 characters' do
+      expect do
+        described_class.new(name: 'a' * 18, ingress_zones: ['public'], egress_zones: ['restricted'])
+      end.to raise_error(Puppet::Error, %r{less than 18 characters})
+    end
+
+    it 'accepts a policy identifier of 17 characters' do
+      expect do
+        described_class.new(name: 'a' * 17, ingress_zones: ['public'], egress_zones: ['restricted'])
+      end.not_to raise_error
+    end
+
+    it 'sets ingress_zones to an empty list on absent when they are not given' do
+      resource = described_class.new(name: 'gone', ensure: :absent)
+      expect(resource[:ingress_zones]).to eq([])
+    end
+  end
+
+  context 'zone insync' do
+    it 'treats unset ingress zones as in sync when none are applied' do
+      resource = described_class.new(name: 'p', ensure: :absent)
+      expect(resource.property(:ingress_zones).insync?([])).to be true
+    end
+
+    it 'compares ingress zones sorted' do
+      resource = described_class.new(name: 'p', ingress_zones: %w[public internal], egress_zones: ['restricted'])
+      expect(resource.property(:ingress_zones).insync?(%w[internal public])).to be true
+      expect(resource.property(:ingress_zones).insync?(%w[public])).to be false
+    end
+
+    it 'compares egress zones sorted' do
+      resource = described_class.new(name: 'p', ingress_zones: ['public'], egress_zones: %w[restricted work])
+      expect(resource.property(:egress_zones).insync?(%w[work restricted])).to be true
+    end
+  end
+
+  context 'purge helpers' do
+    it 'purge_resource logs without destroying when in noop' do
+      resource = described_class.new(name: 'p', ingress_zones: ['public'], egress_zones: ['restricted'], noop: true)
+      rule = Puppet::Type.type(:firewalld_rich_rule).new(name: 'r', policy: 'p', raw_rule: 'rule accept')
+      expect(rule.provider).not_to receive(:destroy)
+      resource.send(:purge_resource, rule)
+    end
+
+    it 'purge_resource destroys existing resources when not in noop' do
+      resource = described_class.new(name: 'p', ingress_zones: ['public'], egress_zones: ['restricted'])
+      rule = Puppet::Type.type(:firewalld_rich_rule).new(name: 'r', policy: 'p', raw_rule: 'rule accept')
+      allow(rule.provider).to receive(:exists?).and_return(true)
+      expect(rule.provider).to receive(:destroy)
+      resource.send(:purge_resource, rule)
+    end
+
+    it 'purge_resource skips resources that do not exist' do
+      resource = described_class.new(name: 'p', ingress_zones: ['public'], egress_zones: ['restricted'])
+      rule = Puppet::Type.type(:firewalld_rich_rule).new(name: 'r', policy: 'p', raw_rule: 'rule accept')
+      allow(rule.provider).to receive(:exists?).and_return(false)
+      expect(rule.provider).not_to receive(:destroy)
+      resource.send(:purge_resource, rule)
+    end
+
+    it 'autorequires the ingress and egress zones' do
+      resource = described_class.new(name: 'p', ingress_zones: ['public'], egress_zones: ['restricted'])
+      catalog = Puppet::Resource::Catalog.new
+      catalog.add_resource(Puppet::Type.type(:firewalld_zone).new(name: 'public'))
+      catalog.add_resource(Puppet::Type.type(:firewalld_zone).new(name: 'restricted'))
+      catalog.add_resource(resource)
+      expect(resource.autorequire.map { |r| r.source.to_s }).to contain_exactly('Firewalld_zone[public]', 'Firewalld_zone[restricted]')
+    end
+  end
+
+  context 'purge property retrieve' do
+    %i[purge_rich_rules purge_services purge_ports].each do |prop|
+      it "#{prop} reports :false when explicitly disabled" do
+        resource = described_class.new(name: 'p', ingress_zones: ['public'], egress_zones: ['restricted'], prop => false)
+        expect(resource.property(prop).retrieve).to eq(:false)
+      end
+
+      it "#{prop} reports :true when enabled and nothing was purged" do
+        resource = described_class.new(name: 'p', ingress_zones: ['public'], egress_zones: ['restricted'], prop => true)
+        Puppet::Resource::Catalog.new.add_resource(resource)
+        expect(resource.property(prop).retrieve).to eq(:true)
+      end
+
+      it "#{prop} reports :purgable when the purge flagged changes" do
+        resource = described_class.new(name: 'p', ingress_zones: ['public'], egress_zones: ['restricted'], prop => true)
+        Puppet::Resource::Catalog.new.add_resource(resource)
+        flag = { purge_rich_rules: :rich_rules_purgable, purge_services: :services_purgable, purge_ports: :ports_purgable }[prop]
+        resource.instance_variable_set(:"@#{flag}", true)
+        expect(resource.property(prop).retrieve).to eq(:purgable)
+      end
+    end
+  end
+
+  context 'zone element validation' do
+    it 'rejects a symbolic zone mixed with regular zones in egress_zones' do
+      expect do
+        described_class.new(name: 'p', ingress_zones: ['public'], egress_zones: %w[restricted HOST])
+      end.to raise_error(Puppet::Error, %r{egress_zones must contain a single symbolic zone})
+    end
+
+    it 'rejects a non-string element in ingress_zones' do
+      expect do
+        described_class.new(name: 'p', ingress_zones: [1], egress_zones: ['restricted'])
+      end.to raise_error(Puppet::Error, %r{ingress_zones must be an array of strings})
+    end
+  end
+
+  context 'symbolic zone and priority edges' do
+    it 'rejects HOST and ANY together in ingress_zones' do
+      expect do
+        described_class.new(name: 'p', ingress_zones: %w[ANY HOST], egress_zones: ['restricted'])
+      end.to raise_error(Puppet::Error, %r{ingress_zones must contain a single symbolic zone})
+    end
+
+    it 'accepts a lone HOST symbolic zone in egress_zones' do
+      expect(described_class.new(name: 'p', ingress_zones: ['ANY'], egress_zones: ['HOST'])[:egress_zones]).to eq(['HOST'])
+    end
+
+    it 'accepts a priority of 1' do
+      expect(described_class.new(name: 'p', ingress_zones: ['ANY'], egress_zones: ['HOST'], priority: 1)[:priority]).to eq('1')
+    end
+
+    it 'accepts a priority of -1' do
+      expect(described_class.new(name: 'p', ingress_zones: ['ANY'], egress_zones: ['HOST'], priority: -1)[:priority]).to eq('-1')
+    end
+
+    it 'defaults the priority to -1' do
+      expect(described_class.new(name: 'p', ingress_zones: ['ANY'], egress_zones: ['HOST'])[:priority]).to eq('-1')
+    end
+  end
 end

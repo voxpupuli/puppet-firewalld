@@ -141,4 +141,62 @@ describe provider_class do
       )
     end
   end
+  describe 'create and destroy dispatch' do
+    let(:zone_resource) { Puppet::Type.type(:firewalld_port).new(name: 'z', port: '8080', protocol: 'tcp', zone: 'public', provider: 'firewall_cmd') }
+    let(:policy_resource) { Puppet::Type.type(:firewalld_port).new(name: 'p', port: '443', protocol: 'tcp', policy: 'anytorestricted', provider: 'firewall_cmd') }
+
+    it 'adds a port to a zone' do
+      prov = zone_resource.provider
+      expect(prov).to receive(:execute_firewall_cmd).with(['--add-port', [['8080/tcp']]])
+      prov.create
+    end
+
+    it 'adds a port to a policy' do
+      prov = policy_resource.provider
+      expect(prov).to receive(:execute_firewall_cmd_policy).with(['--add-port', [['443/tcp']]])
+      prov.create
+    end
+
+    it 'removes a port from a zone' do
+      prov = zone_resource.provider
+      expect(prov).to receive(:execute_firewall_cmd).with(['--remove-port', [['8080/tcp']]])
+      prov.destroy
+    end
+
+    it 'removes a port from a policy' do
+      prov = policy_resource.provider
+      expect(prov).to receive(:execute_firewall_cmd_policy).with(['--remove-port', [['443/tcp']]])
+      prov.destroy
+    end
+
+    it 'quotes a present key/value attribute' do
+      expect(zone_resource.provider.send(:quote_keyval, 'port', '8080')).to eq('port="8080"')
+    end
+
+    it 'returns an empty string for a missing attribute' do
+      expect(zone_resource.provider.send(:quote_keyval, 'port', nil)).to eq('')
+    end
+  end
+
+  describe 'exists? live query' do
+    before do
+      allow(Puppet::Provider::Firewalld).to receive(:available?).and_return(true)
+    end
+
+    it 'queries a zone-bound port through the zone' do
+      resource = Puppet::Type.type(:firewalld_port).new(name: 'z', port: '8080', protocol: 'tcp', zone: 'public', provider: 'firewall_cmd')
+      prov = resource.provider
+      allow(prov).to receive(:available?).and_return(true)
+      expect(prov).to receive(:execute_firewall_cmd).with(['--query-port', [['8080/tcp']]], 'public', true, false).and_return(double(exitstatus: 0))
+      expect(prov.exists?).to be true
+    end
+
+    it 'queries a policy-bound port through the policy' do
+      resource = Puppet::Type.type(:firewalld_port).new(name: 'p', port: '443', protocol: 'tcp', policy: 'anytorestricted', provider: 'firewall_cmd')
+      prov = resource.provider
+      allow(prov).to receive(:available?).and_return(true)
+      expect(prov).to receive(:execute_firewall_cmd_policy).with(['--query-port', [['443/tcp']]], 'anytorestricted', true, false).and_return(double(exitstatus: 1))
+      expect(prov.exists?).to be false
+    end
+  end
 end

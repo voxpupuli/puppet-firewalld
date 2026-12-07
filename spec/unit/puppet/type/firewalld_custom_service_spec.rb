@@ -324,4 +324,130 @@ describe Puppet::Type.type(:firewalld_custom_service) do
       expect(resource.autorequire.map { |rp| rp.source.to_s }).to include('Service[firewalld]')
     end
   end
+
+  context 'munging' do
+    it 'converts a legacy colon port range to a dash in a hash' do
+      resource = described_class.new(name: 'test', ports: [{ 'port' => '1000:2000', 'protocol' => 'tcp' }])
+      expect(resource[:ports]).to eq([{ 'port' => '1000-2000', 'protocol' => 'tcp' }])
+    end
+
+    it 'converts a port/protocol string into a hash' do
+      resource = described_class.new(name: 'test', ports: ['1234/tcp'])
+      expect(resource[:ports]).to eq([{ 'port' => '1234', 'protocol' => 'tcp' }])
+    end
+
+    it 'rejects a bare protocol string as a port entry' do
+      expect { described_class.new(name: 'test', ports: ['esp']) }.to raise_error(Puppet::Error, %r{must be one of})
+    end
+
+    it 'converts a colon range string into a dash range' do
+      resource = described_class.new(name: 'test', ports: ['1000:2000/udp'])
+      expect(resource[:ports]).to eq([{ 'port' => '1000-2000', 'protocol' => 'udp' }])
+    end
+
+    it 'stores the unset placeholder as a single-element array' do
+      resource = described_class.new(name: 'test')
+      expect(resource[:ports]).to eq([:unset])
+    end
+
+    it 'munges modules by stripping the nf_conntrack_ prefix' do
+      resource = described_class.new(name: 'test', modules: ['nf_conntrack_ftp'])
+      expect(resource[:modules]).to eq(['ftp'])
+    end
+
+    it 'leaves module names without the prefix unchanged' do
+      resource = described_class.new(name: 'test', modules: ['ftp'])
+      expect(resource[:modules]).to eq(['ftp'])
+    end
+
+    it 'munges the name by replacing unsafe characters' do
+      expect(described_class.new(name: 'my svc.1')[:name]).to eq('my_svc_1')
+    end
+  end
+
+  context 'ports insync' do
+    it 'is in sync with unset ports when none are applied' do
+      resource = described_class.new(name: 'test')
+      expect(resource.property(:ports).insync?([])).to be true
+    end
+
+    it 'is not in sync with unset ports when ports are applied' do
+      resource = described_class.new(name: 'test')
+      expect(resource.property(:ports).insync?([{ 'port' => '1', 'protocol' => 'tcp' }])).to be false
+    end
+
+    it 'compares port hashes in any order' do
+      resource = described_class.new(name: 'test', ports: [{ 'port' => '2', 'protocol' => 'tcp' }, { 'port' => '1', 'protocol' => 'udp' }])
+      expect(resource.property(:ports).insync?([{ 'port' => '1', 'protocol' => 'udp' }, { 'port' => '2', 'protocol' => 'tcp' }])).to be true
+    end
+
+    it 'ignores protocol-only entries when comparing ports' do
+      resource = described_class.new(name: 'test', ports: [{ 'port' => '1', 'protocol' => 'tcp' }])
+      expect(resource.property(:ports).insync?([{ 'port' => '1', 'protocol' => 'tcp' }, { 'protocol' => 'esp' }])).to be true
+    end
+  end
+
+  context 'protocols insync' do
+    it 'is in sync with unset protocols when none are applied' do
+      resource = described_class.new(name: 'test')
+      expect(resource.property(:protocols).insync?([])).to be true
+    end
+
+    it 'is not in sync with unset protocols when protocols are applied' do
+      resource = described_class.new(name: 'test')
+      expect(resource.property(:protocols).insync?(['esp'])).to be false
+    end
+
+    it 'merges protocol-only ports into the expected protocols' do
+      resource = described_class.new(name: 'test', protocols: ['igmp'], ports: [{ 'port' => '1', 'protocol' => 'tcp' }])
+      expect(resource.property(:protocols).insync?(%w[igmp])).to be true
+    end
+
+    it 'compares protocols directly when no ports are declared' do
+      resource = described_class.new(name: 'test', protocols: %w[igmp esp])
+      expect(resource.property(:protocols).insync?(%w[esp igmp])).to be true
+      expect(resource.property(:protocols).insync?(%w[esp])).to be false
+    end
+  end
+
+  context 'modules insync' do
+    it 'is in sync with unset modules when none are applied' do
+      resource = described_class.new(name: 'test')
+      expect(resource.property(:modules).insync?([])).to be true
+    end
+
+    it 'is not in sync with unset modules when modules are applied' do
+      resource = described_class.new(name: 'test')
+      expect(resource.property(:modules).insync?(['ftp'])).to be false
+    end
+
+    it 'compares modules sorted' do
+      resource = described_class.new(name: 'test', modules: %w[ftp sip])
+      expect(resource.property(:modules).insync?(%w[sip ftp])).to be true
+    end
+  end
+
+  context 'destination insync' do
+    it 'treats an unset ipv4 destination as in sync when nothing is applied' do
+      resource = described_class.new(name: 'test')
+      expect(resource.property(:ipv4_destination).insync?([])).to be true
+    end
+
+    it 'compares an ipv4 destination against the applied value' do
+      resource = described_class.new(name: 'test', ipv4_destination: '10.0.0.1')
+      expect(resource.property(:ipv4_destination).insync?('10.0.0.1')).to be true
+      expect(resource.property(:ipv4_destination).insync?('10.0.0.2')).to be false
+    end
+
+    it 'treats an unset ipv6 destination as in sync when nothing is applied' do
+      resource = described_class.new(name: 'test')
+      expect(resource.property(:ipv6_destination).insync?([])).to be true
+    end
+
+    it 'compares an ipv6 destination against the applied value' do
+      resource = described_class.new(name: 'test', ipv6_destination: '2001:db8::1')
+      expect(resource.property(:ipv6_destination).insync?('2001:db8::1')).to be true
+      expect(resource.property(:ipv6_destination).insync?('2001:db8::2')).to be false
+    end
+  end
 end

@@ -44,4 +44,15 @@ describe 'firewalld_version' do
       expect(Facter.fact('firewalld_version').value).to be_nil
     end
   end
+
+  context 'firewall-cmd returns an empty version' do
+    let(:firewalld_version) { '' }
+
+    it 'does not return a fact when the python fallback is also empty' do
+      allow(Facter::Core::Execution).to receive(:which).with('python').and_return('/usr/bin/python')
+      allow(Facter::Core::Execution).to receive(:execute).with("/usr/bin/python #{python_args}", on_fail: :failed).and_return('')
+
+      expect(Facter.fact('firewalld_version').value).to be_nil
+    end
+  end
 end

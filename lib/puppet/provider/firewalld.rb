@@ -46,13 +46,57 @@ class Puppet::Provider::Firewalld < Puppet::Provider
   # Queries firewalld directly, via `firewall-cmd --state`, to determine
   # whether it is currently running.
   #
-  # @return [Boolean, nil] true if firewalld is running, false if the
-  #   command fails, or nil if the firewall-cmd executable is not
-  #   available (eg: before the firewalld package is installed).
+  # `firewall-cmd --state` prints one of `running`, `stopped`, or `failed`
+  # and, importantly, exits non-zero for both `stopped` (exit 250) and
+  # `failed` (exit 251). A daemon in the FAILED state is up but refusing to
+  # load its configuration: it is not "stopped", so the offline path is not
+  # the correct one. Relying on the exit status alone would treat a failed
+  # daemon as offline, silently writing the module's permanent settings and
+  # reporting success while none of the policy is actually in effect. This
+  # therefore inspects the printed state instead.
+  #
+  # @return [Boolean, nil] true if firewalld is running, false if it is
+  #   stopped or in a FAILED state, or nil if the firewall-cmd executable
+  #   is not available (eg: before the firewalld package is installed).
   def self.check_running_state
     debug("Executing --state command - current value #{@state}")
     ret = execute_firewall_cmd(['--state'], nil, nil, false, false, false)
-    ret.exitstatus.zero?
+    # Newer Puppet/OpenVox versions return the command output as a plain
+    # String instead of a Puppet::Util::Execution::ProcessOutput that
+    # exposes #stdout / #stderr. Inspect whichever interface is present so
+    # the state word is read no matter which stream it was printed to.
+    state =
+      if ret.respond_to?(:stdout) && ret.respond_to?(:stderr)
+        "#{ret.stdout}#{ret.stderr}".strip
+      else
+        ret.to_s.strip
+      end
+
+    if state == 'running'
+      true
+    elsif state == 'failed'
+      # Warn at most once per process (see @failed_state_warned below). The
+      # daemon is not online, so callers still take the offline path, but we
+      # must not let the run silently succeed with the policy unapplied. See
+      # https://github.com/voxpupuli/puppet-firewalld/issues/425
+      unless @failed_state_warned
+        @failed_state_warned = true
+        warning(<<~MESSAGE.strip)
+          firewalld reports a FAILED state ('firewall-cmd --state' returned 'failed').
+          firewalld is not applying its configuration, so the permanent settings written
+          by this module will not be loaded until the daemon recovers. This is normally
+          caused by unreadable or invalid configuration under /etc/firewalld (eg. wrong
+          owner or mode, or a bad zone/service/rich-rule definition). Fix the underlying
+          problem and restart firewalld; a --reload alone will not help while the daemon
+          stays in FAILED state.
+        MESSAGE
+      end
+      false
+    else
+      # 'stopped' and any other value: firewalld is not running, so the offline
+      # path is the correct one.
+      false
+    end
   rescue Puppet::MissingCommand
     # This exception is caught in case the module is being run before
     # the package provider has installed the firewalld package, if we

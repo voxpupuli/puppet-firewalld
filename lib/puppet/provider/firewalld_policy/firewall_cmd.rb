@@ -4,6 +4,13 @@ require 'puppet'
 require 'puppet/type'
 require File.join(File.dirname(__FILE__), '..', 'firewalld.rb')
 
+# firewalld ships two policies compiled into the daemon that cannot be
+# deleted (`any` and `restricted`). `--get-policies` always lists them, so
+# they show up in instances/prefetch; treat them as unremovable so that
+# purge_policies (and a manual `ensure => absent`) never attempt a
+# --delete-policy that firewalld would reject.
+BUILTIN_POLICIES = %w[any restricted].freeze
+
 Puppet::Type.type(:firewalld_policy).provide(
   :firewall_cmd,
   parent: Puppet::Provider::Firewalld,
@@ -39,7 +46,13 @@ Puppet::Type.type(:firewalld_policy).provide(
     policies = all_policies
 
     resources.each_value do |resource|
-      resource.provider = new(ensure: policies.include?(resource[:name]) ? :present : :absent, name: resource[:name])
+      present = policies.include?(resource[:name])
+      # A request to remove a built-in policy (eg via purge_policies) is
+      # already satisfied, so report it as absent instead of shelling out to
+      # a --delete-policy that firewalld would reject.
+      present = false if BUILTIN_POLICIES.include?(resource[:name]) && resource[:ensure] == :absent
+
+      resource.provider = new(ensure: present ? :present : :absent, name: resource[:name])
     end
   end
 
@@ -51,6 +64,10 @@ Puppet::Type.type(:firewalld_policy).provide(
     @resource[:policy] = @resource[:name]
     return @property_hash[:ensure] == :present if @property_hash.key?(:ensure)
     return false unless available?
+
+    # A request to remove a built-in policy is already satisfied, so report
+    # it as absent without shelling out to a --delete-policy that would fail.
+    return false if BUILTIN_POLICIES.include?(@resource[:name]) && @resource[:ensure] == :absent
 
     execute_firewall_cmd_policy(['--get-policies'], nil).split.include?(@resource[:name])
   end

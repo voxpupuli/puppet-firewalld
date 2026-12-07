@@ -64,7 +64,7 @@ Puppet::Type.type(:firewalld_ipset).provide(
       args << ["--option=#{option_name}=#{value}"] if value
     end
     execute_firewall_cmd(args.flatten, nil)
-    add_entries(@resource[:entries]) if @resource[:manage_entries]
+    add_entries(Array(@resource[:entries])) if @resource[:manage_entries]
   end
 
   %i[type maxelem family hashsize timeout].each do |method|

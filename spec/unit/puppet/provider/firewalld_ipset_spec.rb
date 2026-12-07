@@ -138,4 +138,13 @@ describe provider_class do
   it_behaves_like 'a noop-safe firewalld provider', provider_class do
     let(:noop_resource) { Puppet::Type.type(:firewalld_ipset).new(name: 'noop', type: 'hash:ip', ensure: :present) }
   end
+
+  describe 'create with managed entries but none declared' do
+    it 'creates an empty managed ipset without an entries list' do
+      r = Puppet::Type.type(:firewalld_ipset).new(name: 'empty', provider: 'firewall_cmd')
+      p = r.provider
+      allow(p).to receive(:execute_firewall_cmd)
+      expect { p.create }.not_to raise_error
+    end
+  end
 end

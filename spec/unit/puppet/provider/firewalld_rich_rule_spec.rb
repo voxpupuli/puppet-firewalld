@@ -115,4 +115,28 @@ describe provider_class do
       end
     end
   end
+
+  describe 'empty optional attributes' do
+    def rule_for(attrs)
+      Puppet::Type.type(:firewalld_rich_rule).new({ name: 'edge', zone: 'public' }.merge(attrs)).provider.build_rich_rule
+    end
+
+    # Regression: an empty to_addr used to render as to-addr="", which
+    # firewalld rejects with INVALID_RULE. Empty optional attributes must be
+    # omitted, matching firewalld's own serializer.
+    it 'omits an empty to-addr on a forward-port' do
+      expect(rule_for(source: '10.4.0.0/16', forward_port: { 'port' => '80', 'protocol' => 'tcp', 'to_port' => '8080', 'to_addr' => '' }))
+        .to eq('rule family="ipv4" source address="10.4.0.0/16" forward-port port="80" protocol="tcp" to-port="8080"')
+    end
+
+    it 'omits an empty to-port on a forward-port' do
+      expect(rule_for(source: '10.4.0.0/16', forward_port: { 'port' => '80', 'protocol' => 'tcp', 'to_port' => '', 'to_addr' => '192.0.2.10' }))
+        .to eq('rule family="ipv4" source address="10.4.0.0/16" forward-port port="80" protocol="tcp" to-addr="192.0.2.10"')
+    end
+
+    it 'omits an empty log prefix' do
+      expect(rule_for(source: '10.2.0.0/16', service: 'ssh', log: { 'prefix' => '', 'level' => 'info' }, action: 'accept'))
+        .to eq('rule family="ipv4" source address="10.2.0.0/16" service name="ssh" log level="info" accept')
+    end
+  end
 end

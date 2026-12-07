@@ -95,8 +95,12 @@ Puppet::Type.type(:firewalld_rich_rule).provide(
     output.exitstatus.zero?
   end
 
+  # firewalld's parser rejects empty attribute values (eg `to-addr=""`) and
+  # its serializer omits empty optional attributes, so skip them here too.
   def quote_keyval(key, val)
-    val ? "#{key}=\"#{val}\"" : ''
+    return '' if val.nil? || val.to_s.empty?
+
+    "#{key}=\"#{val}\""
   end
 
   def key_val_opt(opt, resource_param = opt)

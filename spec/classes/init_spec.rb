@@ -257,6 +257,56 @@ describe 'firewalld' do
       is_expected.to contain_firewalld_zone('restricted')
         .with_ensure('present')
         .with_target('%%REJECT%%')
+        .that_notifies('Class[firewalld::reload]')
+        .that_requires('Service[firewalld]')
+    end
+  end
+
+  context 'when a firewalld_zone is declared in another scope' do
+    # A profile class (separate scope) declares its own zone; firewalld is the
+    # subject and is pulled in by the zone's implicit requirement.
+    let(:pre_condition) do
+      <<-PUPPET
+      class profile {
+        firewalld_zone { 'profile_zone':
+          ensure => present,
+          target => '%%REJECT%%',
+        }
+      }
+      include profile
+      PUPPET
+    end
+
+    # Regression: the reload relationship must reach types declared outside
+    # this class's scope. A <||> collector is catalog-wide; a per-type resource
+    # default (Firewalld_zone { notify => ... }) is scope-local and would miss
+    # these, so the collector is what guarantees the reload fires.
+    it {
+      is_expected.to contain_firewalld_zone('profile_zone')
+        .that_notifies('Class[firewalld::reload]')
+    }
+  end
+
+  context 'with parameter policies' do
+    let(:params) do
+      {
+        policies:
+        {
+          'public_restr' =>
+                      {
+                        'ensure'        => 'present',
+                        'description'   => 'Public to restricted',
+                        'ingress_zones' => ['public'],
+                        'egress_zones'  => ['restricted'],
+                      },
+        },
+      }
+    end
+
+    it do
+      is_expected.to contain_firewalld_policy('public_restr')
+        .with_ensure('present')
+        .that_notifies('Class[firewalld::reload]')
         .that_requires('Service[firewalld]')
     end
   end

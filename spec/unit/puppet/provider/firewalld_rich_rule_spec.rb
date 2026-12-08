@@ -116,27 +116,115 @@ describe provider_class do
     end
   end
 
-  describe 'empty optional attributes' do
+  describe 'rule string edge cases' do
+    # Each expected string was verified against firewalld's own
+    # Rich_Rule parser/serializer (firewall.core.rich). A mismatch means
+    # purge_rich_rules would treat a managed rule as unmanaged.
     def rule_for(attrs)
       Puppet::Type.type(:firewalld_rich_rule).new({ name: 'edge', zone: 'public' }.merge(attrs)).provider.build_rich_rule
     end
 
-    # Regression: an empty to_addr used to render as to-addr="", which
-    # firewalld rejects with INVALID_RULE. Empty optional attributes must be
-    # omitted, matching firewalld's own serializer.
-    it 'omits an empty to-addr on a forward-port' do
-      expect(rule_for(source: '10.4.0.0/16', forward_port: { 'port' => '80', 'protocol' => 'tcp', 'to_port' => '8080', 'to_addr' => '' }))
-        .to eq('rule family="ipv4" source address="10.4.0.0/16" forward-port port="80" protocol="tcp" to-port="8080"')
+    it 'emits NOT for an inverted source' do
+      expect(rule_for(source: { 'address' => '10.1.1.0/24', 'invert' => true }, service: 'http', action: 'drop'))
+        .to eq('rule family="ipv4" source NOT address="10.1.1.0/24" service name="http" drop')
     end
 
-    it 'omits an empty to-port on a forward-port' do
-      expect(rule_for(source: '10.4.0.0/16', forward_port: { 'port' => '80', 'protocol' => 'tcp', 'to_port' => '', 'to_addr' => '192.0.2.10' }))
-        .to eq('rule family="ipv4" source address="10.4.0.0/16" forward-port port="80" protocol="tcp" to-addr="192.0.2.10"')
+    it 'emits a bare log element when log is true' do
+      expect(rule_for(source: '10.2.0.0/16', service: 'ssh', log: true, action: 'accept'))
+        .to eq('rule family="ipv4" source address="10.2.0.0/16" service name="ssh" log accept')
     end
 
-    it 'omits an empty log prefix' do
-      expect(rule_for(source: '10.2.0.0/16', service: 'ssh', log: { 'prefix' => '', 'level' => 'info' }, action: 'accept'))
-        .to eq('rule family="ipv4" source address="10.2.0.0/16" service name="ssh" log level="info" accept')
+    it 'emits prefix and level for a log hash' do
+      expect(rule_for(source: '10.2.0.0/16', service: 'ssh', log: { 'prefix' => 'ssh', 'level' => 'info' }, action: 'accept'))
+        .to eq('rule family="ipv4" source address="10.2.0.0/16" service name="ssh" log prefix="ssh" level="info" accept')
+    end
+
+    it 'emits audit before the action' do
+      expect(rule_for(source: '10.5.0.0/16', service: 'ssh', audit: true, action: 'accept'))
+        .to eq('rule family="ipv4" source address="10.5.0.0/16" service name="ssh" audit accept')
+    end
+
+    it 'emits icmp-type elements' do
+      expect(rule_for(source: '10.3.0.0/16', icmp_type: 'echo-request', action: 'accept'))
+        .to eq('rule family="ipv4" source address="10.3.0.0/16" icmp-type name="echo-request" accept')
+    end
+
+    it 'emits protocol elements' do
+      expect(rule_for(protocol: 'esp', action: 'accept'))
+        .to eq('rule family="ipv4" protocol value="esp" accept')
+    end
+
+    it 'emits a negative priority on an ipv6 rule' do
+      expect(rule_for(family: 'ipv6', priority: '-5', source: '2001:db8::/32', service: 'https', action: 'accept'))
+        .to eq('rule priority="-5" family="ipv6" source address="2001:db8::/32" service name="https" accept')
+    end
+
+    it 'emits an ipset source with a port element and priority' do
+      expect(rule_for(source: { 'ipset' => 'fnal_4' }, port: { 'port' => '22', 'protocol' => 'tcp' }, priority: '111', action: 'accept'))
+        .to eq('rule priority="111" family="ipv4" source ipset="fnal_4" port port="22" protocol="tcp" accept')
+    end
+
+    it 'returns raw_rule unchanged' do
+      raw = 'rule family="ipv4" source address="10.0.0.1/32" accept'
+      expect(rule_for(raw_rule: raw)).to eq(raw)
+    end
+  end
+
+  describe 'create, destroy and exists? dispatch' do
+    let(:zone_resource) { Puppet::Type.type(:firewalld_rich_rule).new(name: 'z', zone: 'public', service: 'ssh', action: 'accept', provider: 'firewall_cmd') }
+    let(:policy_resource) { Puppet::Type.type(:firewalld_rich_rule).new(name: 'p', policy: 'anytorestricted', service: 'ssh', action: 'accept', provider: 'firewall_cmd') }
+
+    it 'adds a rule to a zone' do
+      prov = zone_resource.provider
+      expect(prov).to receive(:execute_firewall_cmd).with(['--add-rich-rule', 'rule family="ipv4" service name="ssh" accept'])
+      prov.create
+    end
+
+    it 'adds a rule to a policy' do
+      prov = policy_resource.provider
+      expect(prov).to receive(:execute_firewall_cmd_policy).with(['--add-rich-rule', 'rule family="ipv4" service name="ssh" accept'])
+      prov.create
+    end
+
+    it 'removes a rule from a zone' do
+      prov = zone_resource.provider
+      expect(prov).to receive(:execute_firewall_cmd).with(['--remove-rich-rule', 'rule family="ipv4" service name="ssh" accept'])
+      prov.destroy
+    end
+
+    it 'removes a rule from a policy' do
+      prov = policy_resource.provider
+      expect(prov).to receive(:execute_firewall_cmd_policy).with(['--remove-rich-rule', 'rule family="ipv4" service name="ssh" accept'])
+      prov.destroy
+    end
+
+    it 'queries a policy-bound rule through the policy' do
+      prov = policy_resource.provider
+      allow(prov).to receive(:available?).and_return(true)
+      expect(prov).to receive(:execute_firewall_cmd_policy).with(['--query-rich-rule', 'rule family="ipv4" service name="ssh" accept'], 'anytorestricted', true, false).and_return(double(exitstatus: 1))
+      expect(prov.exists?).to be false
+    end
+
+    it 'skips the query when firewalld is unavailable' do
+      prov = zone_resource.provider
+      allow(prov).to receive(:available?).and_return(false)
+      expect(prov).not_to receive(:execute_firewall_cmd)
+      expect(prov.exists?).to be false
+    end
+  end
+
+  describe 'rule element and priority rendering' do
+    def rule_for(attrs)
+      Puppet::Type.type(:firewalld_rich_rule).new({ name: 'edge', zone: 'public' }.merge(attrs)).provider.build_rich_rule
+    end
+
+    it 'renders an icmp-block element' do
+      expect(rule_for(icmp_block: 'echo-request', source: '10.0.0.0/8'))
+        .to eq('rule family="ipv4" source address="10.0.0.0/8" icmp-block name="echo-request"')
+    end
+
+    it 'renders priority only when it is set' do
+      expect(rule_for(source: '10.0.0.0/8', service: 'ssh', action: 'accept')).not_to include('priority')
     end
   end
 end

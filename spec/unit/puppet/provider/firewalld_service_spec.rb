@@ -168,4 +168,61 @@ describe provider_class do
       )
     end
   end
+  describe 'create and destroy dispatch' do
+    let(:zone_resource) { Puppet::Type.type(:firewalld_service).new(name: 'z-ssh', service: 'ssh', zone: 'public', provider: 'firewall_cmd') }
+    let(:policy_resource) { Puppet::Type.type(:firewalld_service).new(name: 'p-ssh', service: 'ssh', policy: 'anytorestricted', provider: 'firewall_cmd') }
+
+    before do
+      allow(described_class).to receive(:online?).and_return(true)
+    end
+
+    it 'adds the service to a zone and reloads' do
+      prov = zone_resource.provider
+      expect(prov).to receive(:execute_firewall_cmd).with(['--add-service', 'ssh'])
+      expect(prov).to receive(:reload_firewall)
+      prov.create
+    end
+
+    it 'adds the service to a policy and reloads' do
+      prov = policy_resource.provider
+      expect(prov).to receive(:execute_firewall_cmd_policy).with(['--add-service', 'ssh'])
+      expect(prov).to receive(:reload_firewall)
+      prov.create
+    end
+
+    it 'removes the service from a zone while online' do
+      prov = zone_resource.provider
+      expect(prov).to receive(:execute_firewall_cmd).with(['--remove-service', 'ssh'])
+      expect(prov).to receive(:reload_firewall)
+      prov.destroy
+    end
+
+    it 'removes the service from a policy while online' do
+      prov = policy_resource.provider
+      expect(prov).to receive(:execute_firewall_cmd_policy).with(['--remove-service', 'ssh'])
+      expect(prov).to receive(:reload_firewall)
+      prov.destroy
+    end
+
+    it 'uses the permanent-only remove flag when offline' do
+      allow(described_class).to receive(:online?).and_return(false)
+      prov = zone_resource.provider
+      expect(prov).to receive(:execute_firewall_cmd).with(['--remove-service-from-zone', 'ssh'])
+      prov.destroy
+    end
+
+    it 'checks membership via the policy when the resource is a policy' do
+      prov = policy_resource.provider
+      allow(prov).to receive(:available?).and_return(true)
+      allow(prov).to receive(:execute_firewall_cmd_policy).with(['--list-services']).and_return("ssh\n")
+      expect(prov.exists?).to be true
+    end
+
+    it 'checks membership via the zone when the resource is a zone' do
+      prov = zone_resource.provider
+      allow(prov).to receive(:available?).and_return(true)
+      allow(prov).to receive(:execute_firewall_cmd).with(['--list-services']).and_return("dhcpv6-client\n")
+      expect(prov.exists?).to be false
+    end
+  end
 end

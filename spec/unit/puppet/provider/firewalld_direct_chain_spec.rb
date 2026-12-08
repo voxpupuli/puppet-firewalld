@@ -83,4 +83,29 @@ describe provider_class do
       )
     end
   end
+  describe 'create, destroy and generate_raw' do
+    let(:resource) { Puppet::Type.type(:firewalld_direct_chain).new(name: 'LOG_DROPS', inet_protocol: 'ipv4', table: 'filter', provider: 'firewall_cmd') }
+    let(:prov) { resource.provider }
+
+    it 'builds the raw chain from inet_protocol, table and name' do
+      expect(prov.generate_raw).to eq([%w[ipv4 filter LOG_DROPS]])
+    end
+
+    it 'adds the chain' do
+      expect(prov).to receive(:execute_firewall_cmd).with(['--direct', '--add-chain', [%w[ipv4 filter LOG_DROPS]]], nil)
+      prov.create
+    end
+
+    it 'removes the chain' do
+      expect(prov).to receive(:execute_firewall_cmd).with(['--direct', '--remove-chain', [%w[ipv4 filter LOG_DROPS]]], nil)
+      prov.destroy
+    end
+
+    it 'reuses the cached chain arguments on repeated calls' do
+      allow(prov).to receive(:execute_firewall_cmd)
+      expect(prov).to receive(:generate_raw).once.and_call_original
+      prov.create
+      prov.destroy
+    end
+  end
 end

@@ -140,4 +140,95 @@ describe provider_class do
   it_behaves_like 'a noop-safe firewalld provider', provider_class do
     let(:noop_resource) { Puppet::Type.type(:firewalld_zone).new(name: 'noop', ensure: :present) }
   end
+
+  describe 'property accessors and helpers' do
+    let(:resource) do
+      Puppet::Type.type(:firewalld_zone).new(name: 'restricted', target: '%%REJECT%%', provider: described_class.name)
+    end
+    let(:provider) { resource.provider }
+
+    before do
+      allow(provider).to receive(:execute_firewall_cmd).and_return(double(exitstatus: 0, chomp: '', split: []))
+    end
+
+    it 'returns the resource target when it matches firewalld, ignoring %% wrapping' do
+      allow(provider).to receive(:execute_firewall_cmd).with(['--get-target']).and_return("%%REJECT%%\n")
+      expect(provider.target).to eq('%%REJECT%%')
+    end
+
+    it 'returns the firewalld target when it differs from the resource' do
+      allow(provider).to receive(:execute_firewall_cmd).with(['--get-target']).and_return("ACCEPT\n")
+      resource[:target] = 'DROP'
+      expect(provider.target).to eq('ACCEPT')
+    end
+
+    it 'sets the target' do
+      expect(provider).to receive(:execute_firewall_cmd).with(['--set-target', '%%REJECT%%'])
+      provider.target = '%%REJECT%%'
+    end
+
+    it 'reads and writes masquerade' do
+      allow(provider).to receive(:execute_firewall_cmd).with(['--query-masquerade'], 'restricted', true, false).and_return("yes\n")
+      expect(provider.masquerade).to eq(:true)
+      expect(provider).to receive(:execute_firewall_cmd).with(['--add-masquerade'], 'restricted')
+      provider.masquerade = :true
+      expect(provider).to receive(:execute_firewall_cmd).with(['--remove-masquerade'], 'restricted')
+      provider.masquerade = :false
+    end
+
+    it 'ignores an unrecognised masquerade value' do
+      expect(provider).not_to receive(:execute_firewall_cmd)
+      provider.masquerade = :bogus
+    end
+
+    it 'reads and writes icmp_block_inversion' do
+      allow(provider).to receive(:execute_firewall_cmd).with(['--query-icmp-block-inversion'], 'restricted', true, false).and_return("yes\n")
+      expect(provider.icmp_block_inversion).to eq(:true)
+      expect(provider).to receive(:execute_firewall_cmd).with(['--remove-icmp-block-inversion'], 'restricted')
+      provider.icmp_block_inversion = :false
+    end
+
+    it 'ignores an unrecognised icmp_block_inversion value' do
+      expect(provider).not_to receive(:execute_firewall_cmd)
+      provider.icmp_block_inversion = :bogus
+    end
+
+    it 'reads and writes the description' do
+      allow(provider).to receive(:execute_firewall_cmd).with(['--get-description'], 'restricted', true, false).and_return('desc')
+      expect(provider.description).to eq('desc')
+      expect(provider).to receive(:execute_firewall_cmd).with(['--set-description', 'new'], 'restricted', true, false)
+      provider.description = 'new'
+    end
+
+    it 'reads and writes the short description' do
+      allow(provider).to receive(:execute_firewall_cmd).with(['--get-short'], 'restricted', true, false).and_return('short')
+      expect(provider.short).to eq('short')
+      expect(provider).to receive(:execute_firewall_cmd).with(['--set-short', 'new'], 'restricted', true, false)
+      provider.short = 'new'
+    end
+
+    it 'collects rules, services and ports from permanent and runtime config' do
+      allow(provider).to receive(:execute_firewall_cmd).with(['--list-rich-rules']).and_return("rule a\n")
+      allow(provider).to receive(:execute_firewall_cmd).with(['--list-rich-rules'], 'restricted', false).and_return("rule a\nrule b\n")
+      expect(provider.get_rules).to eq(['rule a', 'rule b'])
+
+      allow(provider).to receive(:execute_firewall_cmd).with(['--list-services']).and_return("ssh\n")
+      allow(provider).to receive(:execute_firewall_cmd).with(['--list-services'], 'restricted', false).and_return("ssh dhcpv6\n")
+      expect(provider.get_services).to eq(%w[ssh dhcpv6])
+
+      allow(provider).to receive(:execute_firewall_cmd).with(['--list-ports']).and_return("443/tcp\n")
+      allow(provider).to receive(:execute_firewall_cmd).with(['--list-ports'], 'restricted', false).and_return("8080/udp\n")
+      expect(provider.get_ports).to eq([{ 'port' => '443', 'protocol' => 'tcp' }, { 'port' => '8080', 'protocol' => 'udp' }])
+    end
+
+    it 'lists icmp types' do
+      allow(provider).to receive(:execute_firewall_cmd).with(['--get-icmptypes'], nil).and_return("echo-reply echo-request\n")
+      expect(provider.get_icmp_types).to eq(%w[echo-reply echo-request])
+    end
+
+    it 'reloads firewall on flush' do
+      expect(provider).to receive(:reload_firewall)
+      provider.flush
+    end
+  end
 end

@@ -41,4 +41,23 @@ describe Puppet::Type.type(:firewalld_port) do
     end
     # rubocop:enable RSpec/InstanceVariable
   end
+
+  context 'ensure transitions' do
+    let(:catalog) { Puppet::Resource::Catalog.new }
+    let(:resource) { described_class.new(name: 'z-8080', port: '8080', protocol: 'tcp', zone: 'public') }
+
+    before do
+      catalog.add_resource(resource)
+    end
+
+    it 'calls create when ensure moves to present' do
+      expect(resource.provider).to receive(:create)
+      resource.property(:ensure).set(:present)
+    end
+
+    it 'calls destroy when ensure moves to absent' do
+      expect(resource.provider).to receive(:destroy)
+      resource.property(:ensure).set(:absent)
+    end
+  end
 end

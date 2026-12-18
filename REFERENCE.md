@@ -7,6 +7,7 @@
 ### Classes
 
 * [`firewalld`](#firewalld): Manage the firewalld service
+* [`firewalld::config`](#firewalld--config): Manage the firewalld service configuration
 * [`firewalld::package`](#firewalld--package): Manage the firewalld package
 * [`firewalld::reload`](#firewalld--reload): A common point for triggering an intermediary firewalld reload using firewall-cmd
 * [`firewalld::reload::complete`](#firewalld--reload--complete): A common point for triggering an intermediary firewalld full reload using firewall-cmd
@@ -386,6 +387,108 @@ Data type: `Optional[String]`
 Sets the default protocol for `firewalld_port`
 
 Default value: `undef`
+
+### <a name="firewalld--config"></a>`firewalld::config`
+
+This is a private class of the firewalld module. It is always included by
+the `firewalld` class so that other resources and callers have a stable
+dependency (`Class['firewalld::config']`) under every code path.
+
+It manages the global `firewalld` settings:
+
+* The default zone and log-denied mode are set with `firewall-cmd` and
+  `firewall-offline-cmd` (active and offline variants). Their execs require
+  `Class['firewalld::service']`, so the service runs first.
+* The other settings are written to `/etc/firewalld/firewalld.conf` with
+  Augeas. A change to that file notifies `Class['firewalld::reload']` and
+  `Class['firewalld::service']`, so the new configuration takes effect.
+
+#### Parameters
+
+The following parameters are available in the `firewalld::config` class:
+
+* [`default_zone`](#-firewalld--config--default_zone)
+* [`log_denied`](#-firewalld--config--log_denied)
+* [`cleanup_on_exit`](#-firewalld--config--cleanup_on_exit)
+* [`zone_drifting`](#-firewalld--config--zone_drifting)
+* [`minimal_mark`](#-firewalld--config--minimal_mark)
+* [`lockdown`](#-firewalld--config--lockdown)
+* [`individual_calls`](#-firewalld--config--individual_calls)
+* [`ipv6_rpfilter`](#-firewalld--config--ipv6_rpfilter)
+* [`firewall_backend`](#-firewalld--config--firewall_backend)
+
+##### <a name="-firewalld--config--default_zone"></a>`default_zone`
+
+Data type: `Optional[String]`
+
+Optional string to set the default zone
+
+Default value: `$firewalld::default_zone`
+
+##### <a name="-firewalld--config--log_denied"></a>`log_denied`
+
+Data type: `Optional[Enum['off','all','unicast','broadcast','multicast']]`
+
+Sets the mode for which denied packets should be logged
+
+Default value: `$firewalld::log_denied`
+
+##### <a name="-firewalld--config--cleanup_on_exit"></a>`cleanup_on_exit`
+
+Data type: `Optional[Enum['yes', 'no']]`
+
+Controls the `CleanupOnExit` setting of `firewalld`
+
+Default value: `$firewalld::cleanup_on_exit`
+
+##### <a name="-firewalld--config--zone_drifting"></a>`zone_drifting`
+
+Data type: `Optional[Enum['yes', 'no']]`
+
+Controls the `AllowZoneDrifting` setting of `firewalld`
+should be `no` because zone-drifting is deprecated
+
+Default value: `$firewalld::zone_drifting`
+
+##### <a name="-firewalld--config--minimal_mark"></a>`minimal_mark`
+
+Data type: `Optional[Integer]`
+
+Controls the `MinimalMark` setting of `firewalld`
+
+Default value: `$firewalld::minimal_mark`
+
+##### <a name="-firewalld--config--lockdown"></a>`lockdown`
+
+Data type: `Optional[Enum['yes', 'no']]`
+
+Controls the `Lockdown` setting of `firewalld`
+
+Default value: `$firewalld::lockdown`
+
+##### <a name="-firewalld--config--individual_calls"></a>`individual_calls`
+
+Data type: `Optional[Enum['yes', 'no']]`
+
+Controls the `IndividualCalls` setting of `firewalld`
+
+Default value: `$firewalld::individual_calls`
+
+##### <a name="-firewalld--config--ipv6_rpfilter"></a>`ipv6_rpfilter`
+
+Data type: `Optional[Enum['yes', 'no']]`
+
+Controls the `IPv6_rpfilter` setting of `firewalld`
+
+Default value: `$firewalld::ipv6_rpfilter`
+
+##### <a name="-firewalld--config--firewall_backend"></a>`firewall_backend`
+
+Data type: `Optional[Enum['iptables', 'nftables']]`
+
+Chooses the backend between `iptables` (deprecated) or `nftables`
+
+Default value: `$firewalld::firewall_backend`
 
 ### <a name="firewalld--package"></a>`firewalld::package`
 

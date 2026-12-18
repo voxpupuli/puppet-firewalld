@@ -43,14 +43,17 @@ describe 'firewalld' do
     end
   end
 
-  context 'with private package and service classes' do
-    # firewalld::package and firewalld::service are both always included,
-    # giving stable Class[Firewalld::Package] / Class[Firewalld::Service]
-    # dependencies under every code path.
+  context 'with private package, service and config classes' do
+    # firewalld::package, firewalld::service and firewalld::config are all
+    # always included, giving stable Class[Firewalld::Package] /
+    # Class[Firewalld::Service] / Class[Firewalld::Config] dependencies under
+    # every code path.
     context 'with defaults for all parameters' do
       it { is_expected.to contain_class('firewalld::package') }
 
       it { is_expected.to contain_class('firewalld::service') }
+
+      it { is_expected.to contain_class('firewalld::config') }
 
       it {
         is_expected.to contain_service('firewalld')

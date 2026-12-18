@@ -180,6 +180,7 @@ class firewalld (
 
   include firewalld::package
   include firewalld::service
+  include firewalld::config
 
   #...ipsets
   $ipsets.each | String $key, Hash $attrs| {
@@ -260,133 +261,6 @@ class firewalld (
 
   Firewalld_direct_purge {
     notify => Class['firewalld::reload'],
-  }
-
-  Exec {
-    path => '/usr/bin:/bin',
-  }
-
-  if $default_zone {
-    exec { 'firewalld::set_default_zone':
-      command => 'true',
-      unless  => 'true',
-      require => [Exec['firewalld::set_default_zone_active'], Exec['firewalld::set_default_zone_offline'], Service['firewalld']],
-    }
-
-    exec { 'firewalld::set_default_zone_active':
-      provider => 'shell',
-      command  => "firewall-cmd --set-default-zone ${default_zone}",
-      unless   => "command -v firewall-cmd >/dev/null && [ $(firewall-cmd --get-default-zone) = ${default_zone} ]",
-      onlyif   => ['command -v firewall-cmd >/dev/null', 'firewall-cmd --state'],
-      require  => Service['firewalld'],
-    }
-
-    exec { 'firewalld::set_default_zone_offline':
-      provider => 'shell',
-      command  => "firewall-offline-cmd --set-default-zone ${default_zone}",
-      onlyif   => ['command -v firewall-offline-cmd >/dev/null'],
-      unless   => ["command -v firewall-offline-cmd >/dev/null && [ $(firewall-offline-cmd --get-default-zone) = ${default_zone} ]", 'command -v firewall-cmd >/dev/null && firewall-cmd --state'],
-    }
-
-    Firewalld_zone <||> -> Exec['firewalld::set_default_zone']
-    Firewalld_zone <||> -> Exec['firewalld::set_default_zone_active']
-    Firewalld_zone <||> -> Exec['firewalld::set_default_zone_offline']
-  }
-
-  if $log_denied {
-    exec { 'firewalld::set_log_denied':
-      command => 'true',
-      unless  => 'true',
-      require => [Exec['firewalld::set_log_denied_active'], Exec['firewalld::set_log_denied_offline'], Service['firewalld']],
-    }
-
-    exec { 'firewalld::set_log_denied_active':
-      provider => 'shell',
-      command  => "firewall-cmd --set-log-denied ${log_denied}",
-      unless   => "command -v firewall-cmd >/dev/null && [ $(firewall-cmd --get-log-denied) = ${log_denied} ]",
-      onlyif   => ['command -v firewall-cmd >/dev/null', 'firewall-cmd --state'],
-      require  => Service['firewalld'],
-    }
-    exec { 'firewalld::set_log_denied_offline':
-      provider => 'shell',
-      command  => "firewall-offline-cmd --set-log-denied ${log_denied}",
-      onlyif   => ['command -v firewall-offline-cmd >/dev/null'],
-      unless   => ["command -v firewall-offline-cmd >/dev/null && [ $(firewall-offline-cmd --get-log-denied) = ${log_denied} ]", 'command -v firewall-cmd >/dev/null && firewall-cmd --state'],
-    }
-  }
-
-  Augeas {
-    lens    => 'Shellvars.lns',
-    incl    => '/etc/firewalld/firewalld.conf',
-    notify => [
-      Class['firewalld::reload'],
-      Service['firewalld'],
-    ],
-  }
-
-  if $cleanup_on_exit {
-    augeas {
-      'firewalld::cleanup_on_exit':
-        changes => [
-          "set CleanupOnExit \"${cleanup_on_exit}\"",
-        ];
-    }
-  }
-
-  if $zone_drifting {
-    augeas {
-      'firewalld::zone_drifting':
-        changes => [
-          "set AllowZoneDrifting \"${zone_drifting}\"",
-        ];
-    }
-  }
-
-  if $minimal_mark {
-    augeas {
-      'firewalld::minimal_mark':
-        changes => [
-          "set MinimalMark \"${minimal_mark}\"",
-        ];
-    }
-  }
-
-  if $lockdown {
-    augeas {
-      'firewalld::lockdown':
-        changes => [
-          "set Lockdown \"${lockdown}\"",
-        ];
-    }
-  }
-
-  if $individual_calls {
-    augeas {
-      'firewalld::individual_calls':
-        changes => [
-          "set IndividualCalls \"${individual_calls}\"",
-        ];
-    }
-  }
-
-  if $ipv6_rpfilter {
-    augeas {
-      'firewalld::ipv6_rpfilter':
-        changes => [
-          "set IPv6_rpfilter \"${ipv6_rpfilter}\"",
-        ];
-    }
-  }
-
-  if $facts['firewalld_version'] and
-  (versioncmp($facts['firewalld_version'], '0.6.0') >= 0) and
-  $firewall_backend {
-    augeas {
-      'firewalld::firewall_backend':
-        changes => [
-          "set FirewallBackend \"${firewall_backend}\"",
-        ];
-    }
   }
 
   # TODO: Replace these with a native firewalld_reload type and automatically

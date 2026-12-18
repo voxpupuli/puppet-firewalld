@@ -181,10 +181,6 @@ class firewalld (
   include firewalld::package
   include firewalld::service
 
-  Exec {
-    path => '/usr/bin:/bin',
-  }
-
   #...ipsets
   $ipsets.each | String $key, Hash $attrs| {
     firewalld_ipset { $key:
@@ -266,14 +262,8 @@ class firewalld (
     notify => Class['firewalld::reload'],
   }
 
-  if $purge_direct_chains {
-    firewalld_direct_purge { 'chain': }
-  }
-  if $purge_direct_rules {
-    firewalld_direct_purge { 'rule': }
-  }
-  if $purge_direct_passthroughs {
-    firewalld_direct_purge { 'passthrough': }
+  Exec {
+    path => '/usr/bin:/bin',
   }
 
   if $default_zone {
@@ -411,6 +401,16 @@ class firewalld (
   Firewalld_service <||> ~> Class['firewalld::reload']
   Firewalld_zone <||> ~> Class['firewalld::reload']
   Firewalld_policy <||> ~> Class['firewalld::reload']
+
+  if $purge_direct_chains {
+    firewalld_direct_purge { 'chain': }
+  }
+  if $purge_direct_rules {
+    firewalld_direct_purge { 'rule': }
+  }
+  if $purge_direct_passthroughs {
+    firewalld_direct_purge { 'passthrough': }
+  }
 
   if $purge_unknown_ipsets {
     Firewalld_ipset <||>
